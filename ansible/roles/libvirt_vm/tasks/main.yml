@@ -1,0 +1,100 @@
+---
+- name: Validate VM host architecture support
+  ansible.builtin.assert:
+    that: ansible_architecture in libvirt_vm_ubuntu_images
+    fail_msg: >-
+      Ubuntu cloud image mapping is missing for
+      {{ ansible_architecture }}.
+
+- name: Validate VM configuration
+  ansible.builtin.assert:
+    that:
+      - libvirt_vm_name | length > 0
+      - libvirt_vm_vcpus | int > 0
+      - libvirt_vm_memory_mb | int >= 1024
+      - libvirt_vm_storage_gb | int >= 8
+      - libvirt_vm_user | length > 0
+      - libvirt_vm_ssh_public_key_file | length > 0
+      - libvirt_vm_osinfo_name | length > 0
+    fail_msg: >-
+      Configure a name, at least one vCPU, 1024 MiB of RAM,
+      8 GiB of storage, a guest user, and an SSH public key file.
+
+- name: Read the guest SSH public key from the Ansible controller
+  ansible.builtin.set_fact:
+    libvirt_vm_ssh_public_key: >-
+      {{ lookup('ansible.builtin.file', libvirt_vm_ssh_public_key_file) | trim }}
+
+- name: Create the cloud image cache
+  ansible.builtin.file:
+    path: "{{ libvirt_vm_image_cache_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Check whether the VM disk existed before this run
+  ansible.builtin.stat:
+    path: "{{ libvirt_vm_image_directory }}/{{ libvirt_vm_name }}.qcow2"
+  register: libvirt_vm_disk_before
+
+- name: Create the Ubuntu virtual machine
+  block:
+    - name: Provision the Ubuntu virtual machine
+      community.libvirt.virt_cloud_instance:
+        name: "{{ libvirt_vm_name }}"
+        base_image: "{{ libvirt_vm_ubuntu_images[ansible_architecture].url }}"
+        image_cache_dir: "{{ libvirt_vm_image_cache_dir }}"
+        image_checksum: "{{ libvirt_vm_ubuntu_images[ansible_architecture].checksum }}"
+        force_disk: "{{ libvirt_vm_replace_existing_disk }}"
+        disks:
+          - path: "{{ libvirt_vm_image_directory }}/{{ libvirt_vm_name }}.qcow2"
+            size: "{{ libvirt_vm_storage_gb }}"
+            format: qcow2
+            bus: virtio
+        memory: "{{ libvirt_vm_memory_mb }}"
+        vcpus: "{{ libvirt_vm_vcpus }}"
+        osinfo:
+          name: "{{ libvirt_vm_osinfo_name }}"
+        networks:
+          - network: "{{ libvirt_vm_network }}"
+            model:
+              type: virtio
+        graphics:
+          type: none
+        autostart: "{{ libvirt_vm_autostart }}"
+        cloud_init:
+          user_data: >-
+            {{ lookup('ansible.builtin.template', 'cloud-init-user-data.yml.j2') }}
+          meta_data:
+            instance-id: "{{ libvirt_vm_name }}"
+            local-hostname: "{{ libvirt_vm_name }}"
+        wait_for_cloud_init_reboot: false
+        uri: qemu:///system
+
+  rescue:
+    - name: Check whether the failed attempt defined the VM
+      ansible.builtin.command:
+        argv:
+          - virsh
+          - --connect
+          - qemu:///system
+          - dominfo
+          - "{{ libvirt_vm_name }}"
+      register: libvirt_vm_domain_after_failure
+      changed_when: false
+      failed_when: false
+
+    - name: Remove the disk created by the failed attempt
+      ansible.builtin.file:
+        path: "{{ libvirt_vm_image_directory }}/{{ libvirt_vm_name }}.qcow2"
+        state: absent
+      when:
+        - libvirt_vm_domain_after_failure.rc != 0
+        - >-
+          not libvirt_vm_disk_before.stat.exists or
+          libvirt_vm_replace_existing_disk | bool
+
+    - name: Report the original VM provisioning failure
+      ansible.builtin.fail:
+        msg: "{{ ansible_failed_result.msg }}"

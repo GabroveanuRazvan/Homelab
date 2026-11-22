@@ -9,5 +9,6 @@ libvirt_packages:
   - libvirt-clients
   - libvirt-daemon-system
   - python3-libvirt
+  - python3-lxml
   - qemu-utils
   - virtinst

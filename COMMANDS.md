@@ -4,6 +4,24 @@ Run these examples from the repository root unless a command says otherwise.
 
 ## Ansible
 
+### Install the Ansible collection dependencies
+
+```bash
+ansible-galaxy collection install \
+  -r ansible/collections/requirements.yml
+```
+
+### Provision the configured libvirt virtual machine
+
+```bash
+ansible-playbook \
+  -i ansible/inventory.ini \
+  ansible/vms.yml
+```
+
+The VM name, CPU count, memory, storage, guest user, and SSH public key path are
+configured in `ansible/group_vars/libvirt_hosts.yml`.
+
 ### Ping every host in a specific inventory
 
 ```bash

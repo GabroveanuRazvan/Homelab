@@ -1,0 +1,9 @@
+---
+- name: Provision libvirt virtual machines
+  hosts: libvirt_hosts
+  become: true
+  gather_facts: true
+
+  roles:
+    - libvirt
+    - libvirt_vm

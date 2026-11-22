@@ -1,0 +1,21 @@
+---
+libvirt_vm_image_cache_dir: /var/lib/libvirt/images/cache
+libvirt_vm_image_directory: /var/lib/libvirt/images
+libvirt_vm_network: default
+libvirt_vm_autostart: true
+libvirt_vm_osinfo_name: ubuntu24.04
+
+# Replacing a disk is destructive, so orphan recovery must be explicitly enabled.
+libvirt_vm_replace_existing_disk: false
+
+libvirt_vm_ubuntu_images:
+  x86_64:
+    url: >-
+      https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img
+    checksum: >-
+      sha256:https://cloud-images.ubuntu.com/noble/current/SHA256SUMS
+  aarch64:
+    url: >-
+      https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-arm64.img
+    checksum: >-
+      sha256:https://cloud-images.ubuntu.com/noble/current/SHA256SUMS
