@@ -1,0 +1,13 @@
+---
+libvirt_qemu_packages:
+  x86_64: qemu-system-x86
+  aarch64: qemu-system-arm
+  armv7l: qemu-system-arm
+
+libvirt_packages:
+  - cloud-image-utils
+  - libvirt-clients
+  - libvirt-daemon-system
+  - python3-libvirt
+  - qemu-utils
+  - virtinst

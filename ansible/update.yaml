@@ -1,4 +1,0 @@
----
-# Compatibility alias; new documentation uses update.yml.
-- name: Import the package update playbook
-  ansible.builtin.import_playbook: update.yml
