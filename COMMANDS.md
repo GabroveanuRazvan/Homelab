@@ -73,6 +73,50 @@ ssh -i ~/.ssh/homelab_ansible razvan@mini-pc.home
 
 The `-i` option explicitly selects the private identity file.
 
+### Connect through an SSH jump host
+
+Use the mini-PC as a jump host when the destination is reachable from the
+mini-PC but not directly from the client, such as a VM on libvirt's default NAT
+network:
+
+```bash
+ssh \
+  -J razvan@mini-pc.home \
+  -i ~/.ssh/mini-pc \
+  ubuntu@192.168.122.142
+```
+
+`-J` selects an SSH jump host. The local SSH client first connects to the
+mini-PC, asks it to open a TCP connection to the VM, and then performs the VM's
+SSH authentication through that channel. The private identity remains on the
+client and does not need to be copied to the mini-PC.
+
+The equivalent reusable SSH configuration is:
+
+```sshconfig
+Host mini-pc
+    HostName mini-pc.home
+    User razvan
+    IdentityFile ~/.ssh/mini-pc
+    IdentitiesOnly yes
+
+Host github-runner
+    HostName 192.168.122.142
+    User ubuntu
+    IdentityFile ~/.ssh/mini-pc
+    IdentitiesOnly yes
+    ProxyJump mini-pc
+```
+
+After adding this to `~/.ssh/config`, connect using:
+
+```bash
+ssh github-runner
+```
+
+The VM address is assigned by libvirt DHCP and can change. Use the libvirt
+commands below to confirm it before updating `HostName`.
+
 ### Copy a file to another computer over SSH
 
 Use `scp` with a local source followed by a remote destination:
@@ -170,6 +214,58 @@ Then verify every inventory host:
 ```bash
 ansible -i ansible/inventory.ini all -m ansible.builtin.ping
 ```
+
+## Libvirt virtual machines
+
+Run these commands on the libvirt host, currently the mini-PC. The explicit
+`qemu:///system` connection selects the system-wide VM service rather than a
+per-user libvirt session.
+
+### List virtual machines
+
+```bash
+sudo virsh --connect qemu:///system list --all
+```
+
+### Inspect VM state and configuration
+
+```bash
+sudo virsh --connect qemu:///system domstate github-runner
+sudo virsh --connect qemu:///system dominfo github-runner
+sudo virsh --connect qemu:///system domiflist github-runner
+```
+
+### Find the VM's libvirt NAT address
+
+Query the address associated with the VM:
+
+```bash
+sudo virsh \
+  --connect qemu:///system \
+  domifaddr github-runner \
+  --source lease
+```
+
+Or list every lease on libvirt's default network:
+
+```bash
+sudo virsh \
+  --connect qemu:///system \
+  net-dhcp-leases default
+```
+
+The address may be displayed with a CIDR suffix such as
+`192.168.122.142/24`. Use only `192.168.122.142` as the SSH `HostName`.
+
+### Open the VM serial console
+
+```bash
+sudo virsh --connect qemu:///system console github-runner
+```
+
+Press `Ctrl+]` to leave the serial console. Cloud images commonly disable
+password authentication, so the console is primarily useful for observing boot
+and diagnosing failures; use SSH for normal shell access.
 
 ## Symbolic links
 
