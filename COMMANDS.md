@@ -22,6 +22,22 @@ ansible-playbook \
 The VM name, CPU count, memory, storage, guest user, and SSH public key path are
 configured in `ansible/group_vars/libvirt_hosts.yml`.
 
+### Install and register the GitHub Actions runner
+
+Generate a temporary token from the private Terraform repository under
+`Settings -> Actions -> Runners -> New self-hosted runner`, then run:
+
+```bash
+ansible-playbook \
+  -i ansible/inventory.ini \
+  ansible/runner.yml
+```
+
+On its first run, the playbook prompts for the temporary registration token
+without displaying or storing it. Later runs detect the existing registration
+and do not request another token. The `github-runner` inventory hostname relies
+on the matching entry in the local `~/.ssh/config`, including its `ProxyJump`.
+
 ### Ping every host in a specific inventory
 
 ```bash

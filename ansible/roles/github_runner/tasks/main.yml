@@ -1,0 +1,176 @@
+---
+- name: Validate the runner host and configuration
+  ansible.builtin.assert:
+    that:
+      - ansible_distribution == "Ubuntu"
+      - ansible_architecture in github_runner_release_assets
+      - github_runner_repository_url | length > 0
+      - github_runner_name | length > 0
+      - github_runner_labels | length > 0
+    fail_msg: >-
+      The runner requires Ubuntu, a supported CPU architecture, a repository
+      URL, a runner name, and at least one custom label.
+
+- name: Install GitHub Actions runner dependencies
+  ansible.builtin.apt:
+    name: "{{ github_runner_packages }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Create the runner group
+  ansible.builtin.group:
+    name: "{{ github_runner_group }}"
+    system: true
+
+- name: Create the unprivileged runner account
+  ansible.builtin.user:
+    name: "{{ github_runner_user }}"
+    group: "{{ github_runner_group }}"
+    home: "{{ github_runner_home }}"
+    shell: /bin/bash
+    system: true
+    create_home: true
+
+- name: Create runner directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ github_runner_user }}"
+    group: "{{ github_runner_group }}"
+    mode: "0755"
+  loop:
+    - "{{ github_runner_install_directory }}"
+    - "{{ github_runner_cache_directory }}"
+
+- name: Set the runner release artifact facts
+  ansible.builtin.set_fact:
+    github_runner_release_architecture: >-
+      {{ github_runner_release_assets[ansible_architecture].architecture }}
+    github_runner_archive_name: >-
+      actions-runner-linux-{{ github_runner_release_assets[ansible_architecture].architecture }}-{{ github_runner_version }}.tar.gz
+
+- name: Download the pinned GitHub Actions runner
+  ansible.builtin.get_url:
+    url: >-
+      https://github.com/actions/runner/releases/download/v{{ github_runner_version }}/{{ github_runner_archive_name }}
+    dest: "{{ github_runner_cache_directory }}/{{ github_runner_archive_name }}"
+    checksum: >-
+      sha256:{{ github_runner_release_assets[ansible_architecture].sha256 }}
+    owner: "{{ github_runner_user }}"
+    group: "{{ github_runner_group }}"
+    mode: "0644"
+
+- name: Extract the GitHub Actions runner
+  ansible.builtin.unarchive:
+    src: "{{ github_runner_cache_directory }}/{{ github_runner_archive_name }}"
+    dest: "{{ github_runner_install_directory }}"
+    remote_src: true
+    owner: "{{ github_runner_user }}"
+    group: "{{ github_runner_group }}"
+    creates: "{{ github_runner_install_directory }}/bin/Runner.Listener"
+
+- name: Check whether the runner is already registered
+  ansible.builtin.stat:
+    path: "{{ github_runner_install_directory }}/.runner"
+  register: github_runner_registration
+
+- name: Request the temporary GitHub registration token
+  ansible.builtin.pause:
+    prompt: >-
+      Paste the one-hour registration token for
+      {{ github_runner_repository_url }}
+    echo: false
+  register: github_runner_token_prompt
+  when:
+    - not github_runner_registration.stat.exists
+    - github_runner_registration_token | default('') | length == 0
+  no_log: true
+
+- name: Select the registration token
+  ansible.builtin.set_fact:
+    github_runner_effective_registration_token: >-
+      {{
+        github_runner_registration_token
+        if github_runner_registration_token | default('') | length > 0
+        else github_runner_token_prompt.user_input
+      }}
+  when: not github_runner_registration.stat.exists
+  no_log: true
+
+- name: Validate the registration token
+  ansible.builtin.assert:
+    that: github_runner_effective_registration_token | length > 0
+    fail_msg: A non-empty GitHub runner registration token is required.
+  when: not github_runner_registration.stat.exists
+  no_log: true
+
+- name: Register the runner with the Terraform repository
+  ansible.builtin.command:
+    argv:
+      - ./config.sh
+      - --unattended
+      - --url
+      - "{{ github_runner_repository_url }}"
+      - --token
+      - "{{ github_runner_effective_registration_token }}"
+      - --name
+      - "{{ github_runner_name }}"
+      - --labels
+      - "{{ github_runner_labels | join(',') }}"
+      - --work
+      - "{{ github_runner_work_directory }}"
+      - --replace
+    chdir: "{{ github_runner_install_directory }}"
+  become_user: "{{ github_runner_user }}"
+  when: not github_runner_registration.stat.exists
+  changed_when: true
+  no_log: true
+
+- name: Find an existing runner systemd service
+  ansible.builtin.find:
+    paths: /etc/systemd/system
+    patterns: actions.runner.*.service
+    file_type: file
+  register: github_runner_service_files
+
+- name: Install the runner systemd service
+  ansible.builtin.command:
+    argv:
+      - ./svc.sh
+      - install
+      - "{{ github_runner_user }}"
+    chdir: "{{ github_runner_install_directory }}"
+  when: github_runner_service_files.matched == 0
+  changed_when: true
+
+- name: Find the installed runner systemd service
+  ansible.builtin.find:
+    paths: /etc/systemd/system
+    patterns: actions.runner.*.service
+    file_type: file
+  register: github_runner_service_files_after_install
+
+- name: Require exactly one runner service on this VM
+  ansible.builtin.assert:
+    that: github_runner_service_files_after_install.matched == 1
+    fail_msg: >-
+      Expected exactly one GitHub Actions runner service, found
+      {{ github_runner_service_files_after_install.matched }}.
+
+- name: Keep needrestart from interrupting active jobs
+  ansible.builtin.copy:
+    dest: /etc/needrestart/conf.d/actions_runner_services.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      $nrconf{override_rc}{qr(^actions\.runner\..+\.service$)} = 0;
+
+- name: Enable and start the runner service
+  ansible.builtin.systemd_service:
+    name: >-
+      {{ github_runner_service_files_after_install.files[0].path | basename }}
+    state: started
+    enabled: true
+    daemon_reload: true

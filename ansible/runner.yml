@@ -1,0 +1,8 @@
+---
+- name: Install and register GitHub Actions runners
+  hosts: github_runners
+  become: true
+  gather_facts: true
+
+  roles:
+    - github_runner
