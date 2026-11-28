@@ -17,6 +17,9 @@ Current Applications:
   standalone configuration in `argo/workloads/logging/`.
 - `jellyfin` renders the official Jellyfin Helm chart, mounts the existing NAS
   media exports, and uses values stored in `argo/values/jellyfin/`.
+- `arc-controller` installs the Actions Runner Controller and its CRDs in
+  `arc-system`. `homelab-runners` defines an on-demand GitHub Actions runner
+  scale set in `arc-runners`.
 
 The root Application is bootstrapped or updated explicitly because its
 manifest lives outside the directory it watches:
@@ -27,6 +30,23 @@ kubectl apply -f bootstrap/argocd/homelab.yaml
 
 After the root exists, changes under `argo/applications/` and the child
 workload directories are reconciled from Git by Argo CD.
+
+## GitHub Actions runners
+
+The `arc-controller` Application syncs automatically. The `homelab-runners`
+Application is manually synced for initial setup. Wait for the controller to
+be healthy, then create `arc-runners` and a Secret named `github-runner-auth`
+there. Follow the [ARC authentication instructions](https://docs.github.com/en/actions/how-tos/manage-runners/use-actions-runner-controller/authenticate-to-the-api)
+for a repository-scoped GitHub App or fine-grained PAT. The one-time VM runner
+registration token is separate from ARC authentication.
+
+Use a private repository for the cluster runner. Verify that the repository
+in `githubConfigUrl` is private before syncing `homelab-runners` in Argo CD.
+In a manually dispatched smoke test, set the job's `runs-on` to
+`homelab-runners` and run `hostname`. Kubernetes can schedule runner pods on
+any eligible node. Use workflow tools and images that support both `amd64`
+and `arm64`. The scale set runs at most one job at a time and scales to zero
+runner pods between jobs.
 
 Grafana dashboards can be built in the UI and exported as V2 resource JSON.
 Store exported dashboards as standalone JSON files under

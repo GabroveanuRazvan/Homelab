@@ -1,0 +1,32 @@
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: homelab-runners
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: oci://ghcr.io/actions/actions-runner-controller-charts/gha-runner-scale-set
+    targetRevision: 0.15.1
+    path: .
+    helm:
+      valuesObject:
+        githubConfigUrl: https://github.com/GabroveanuRazvan/Terraform
+        githubConfigSecret: github-runner-auth
+        minRunners: 0
+        maxRunners: 4
+        controllerServiceAccount:
+          namespace: arc-system
+          name: arc-controller
+        template:
+          spec:
+            automountServiceAccountToken: false
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: arc-runners
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true
