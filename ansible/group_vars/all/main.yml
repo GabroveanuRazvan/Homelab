@@ -6,7 +6,6 @@ install_ebpf_tools: true
 install_go: true
 install_rust: true
 install_docker: true
-install_libvirt: true
 install_kubectl: true
 install_helm: true
 

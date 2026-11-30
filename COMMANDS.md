@@ -4,39 +4,7 @@ Run these examples from the repository root unless a command says otherwise.
 
 ## Ansible
 
-### Install the Ansible collection dependencies
-
-```bash
-ansible-galaxy collection install \
-  -r ansible/collections/requirements.yml
-```
-
-### Provision the configured libvirt virtual machine
-
-```bash
-ansible-playbook \
-  -i ansible/inventory.ini \
-  ansible/vms.yml
-```
-
-The VM name, CPU count, memory, storage, guest user, and SSH public key path are
-configured in `ansible/group_vars/libvirt_hosts.yml`.
-
-### Install and register the GitHub Actions runner
-
-Generate a temporary token from the private Terraform repository under
-`Settings -> Actions -> Runners -> New self-hosted runner`, then run:
-
-```bash
-ansible-playbook \
-  -i ansible/inventory.ini \
-  ansible/runner.yml
-```
-
-On its first run, the playbook prompts for the temporary registration token
-without displaying or storing it. Later runs detect the existing registration
-and do not request another token. The `github-runner` inventory hostname relies
-on the matching entry in the local `~/.ssh/config`, including its `ProxyJump`.
+GitHub Actions runners are managed by [ARC in Argo CD](argo/README.md#github-actions-runners).
 
 ### Ping every host in a specific inventory
 
@@ -116,7 +84,7 @@ Host mini-pc
     IdentityFile ~/.ssh/mini-pc
     IdentitiesOnly yes
 
-Host github-runner
+Host private-vm
     HostName 192.168.122.142
     User ubuntu
     IdentityFile ~/.ssh/mini-pc
@@ -127,11 +95,10 @@ Host github-runner
 After adding this to `~/.ssh/config`, connect using:
 
 ```bash
-ssh github-runner
+ssh private-vm
 ```
 
-The VM address is assigned by libvirt DHCP and can change. Use the libvirt
-commands below to confirm it before updating `HostName`.
+If the VM uses DHCP, confirm its current address before setting `HostName`.
 
 ### Copy a file to another computer over SSH
 
@@ -231,57 +198,42 @@ Then verify every inventory host:
 ansible -i ansible/inventory.ini all -m ansible.builtin.ping
 ```
 
-## Libvirt virtual machines
+## Retire the old GitHub runner VM
 
-Run these commands on the libvirt host, currently the mini-PC. The explicit
-`qemu:///system` connection selects the system-wide VM service rather than a
-per-user libvirt session.
-
-### List virtual machines
+SSH into the mini-PC and confirm the old domain and its attached disks.
 
 ```bash
+ssh razvan@mini-pc.home
+sudo virsh --connect qemu:///system list --all
+sudo virsh --connect qemu:///system domblklist github-runner --details
+```
+
+If the VM is running, request a graceful shutdown. Check its state until it
+reports `shut off`.
+
+```bash
+sudo virsh --connect qemu:///system shutdown github-runner
+sudo virsh --connect qemu:///system domstate github-runner
+```
+
+Remove the VM definition while keeping the disk image. If libvirt reports
+that the VM has an NVRAM file, repeat the command with `--nvram` to remove it.
+
+```bash
+sudo virsh --connect qemu:///system undefine github-runner
 sudo virsh --connect qemu:///system list --all
 ```
 
-### Inspect VM state and configuration
+To reclaim storage, first confirm that `domblklist` showed this exact path
+and that the disk belongs only to the retired VM. Deleting it permanently
+removes the guest's data. Keep it if you need a backup.
 
 ```bash
-sudo virsh --connect qemu:///system domstate github-runner
-sudo virsh --connect qemu:///system dominfo github-runner
-sudo virsh --connect qemu:///system domiflist github-runner
+sudo rm -i -- /var/lib/libvirt/images/github-runner.qcow2
 ```
 
-### Find the VM's libvirt NAT address
-
-Query the address associated with the VM:
-
-```bash
-sudo virsh \
-  --connect qemu:///system \
-  domifaddr github-runner \
-  --source lease
-```
-
-Or list every lease on libvirt's default network:
-
-```bash
-sudo virsh \
-  --connect qemu:///system \
-  net-dhcp-leases default
-```
-
-The address may be displayed with a CIDR suffix such as
-`192.168.122.142/24`. Use only `192.168.122.142` as the SSH `HostName`.
-
-### Open the VM serial console
-
-```bash
-sudo virsh --connect qemu:///system console github-runner
-```
-
-Press `Ctrl+]` to leave the serial console. Cloud images commonly disable
-password authentication, so the console is primarily useful for observing boot
-and diagnosing failures; use SSH for normal shell access.
+You can also remove the obsolete `Host github-runner` entry from your local
+`~/.ssh/config`.
 
 ## Symbolic links
 

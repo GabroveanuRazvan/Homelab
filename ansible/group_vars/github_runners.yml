@@ -1,6 +1,0 @@
----
-github_runner_repository_url: https://github.com/GabroveanuRazvan/Terraform
-github_runner_name: github-runner
-github_runner_labels:
-  - homelab
-  - terraform

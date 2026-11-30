@@ -37,8 +37,6 @@
       when: install_rust | bool
     - role: docker
       when: install_docker | bool
-    - role: libvirt
-      when: install_libvirt | bool
     - role: kubectl
       when: install_kubectl | bool
     - role: helm
