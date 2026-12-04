@@ -77,6 +77,20 @@ loki.relabel "router_syslog" {
     source_labels = ["__syslog_message_app_name"]
     target_label  = "application"
   }
+
+  rule {
+    source_labels = ["__syslog_message_app_name"]
+    regex         = "pihole"
+    target_label  = "job"
+    replacement   = "pihole"
+  }
+
+  rule {
+    source_labels = ["__syslog_message_app_name"]
+    regex         = "pihole"
+    target_label  = "device"
+    replacement   = "synology"
+  }
 }
 
 loki.source.syslog "router" {

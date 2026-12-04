@@ -66,6 +66,49 @@ Alloy on UDP port `1514`, and the resulting Loki streams use `job="router"`
 and `device="tuf-ax3000-v2"` labels. Keep this endpoint accessible only from
 the private LAN.
 
+Use this selector for router dashboards to exclude Pi-hole entries that Loki
+ingested before the Pi-hole relabel rules were deployed.
+
+```logql
+{job="router", device="tuf-ax3000-v2", application!="pihole"}
+```
+
+## Pi-hole DNS query logs
+
+After Argo CD syncs the `logging` Application, apply the changes from
+[`docker/pihole-compose.yaml`](../docker/pihole-compose.yaml) to the existing
+Compose project on the Synology NAS. Keep the project's Pi-hole password and
+settings mount. From the project directory, recreate the services with
+`sudo docker compose -p pihole -f compose.yaml up -d`.
+
+The forwarder tails new entries in `pihole.log` from a shared volume and sends
+them through Docker's syslog driver to the same Alloy listener as the router.
+Alloy maps the `pihole` syslog tag to `job="pihole"` and `device="synology"`.
+The forwarder starts at the end of the file, and UDP delivery is best effort.
+
+If the forwarder reports `No such file or directory`, make a fresh DNS lookup
+through Pi-hole and check for the file in both containers. Both services must
+mount the `pihole-logs` volume at `/var/log/pihole`. The Compose settings
+enable query logging and set the log path explicitly.
+
+```bash
+for service in pihole pihole-log-forwarder; do
+  sudo docker compose -p pihole -f compose.yaml exec "$service" ls -l /var/log/pihole/pihole.log
+done
+```
+
+In Grafana Explore, select the Loki data source and run the following query.
+The `application` label matches both historical and newly relabeled Pi-hole
+entries. Make a fresh DNS lookup against Pi-hole to verify ingestion. Client
+addresses and queried domains are in the log body and are subject to Loki's
+retention.
+
+```logql
+{application="pihole"} |= "query["
+```
+
+## Node placement and HTTP routes
+
 Required node-placement labels:
 
 ```bash
