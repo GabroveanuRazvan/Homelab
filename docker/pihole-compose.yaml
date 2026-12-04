@@ -3,18 +3,10 @@ services:
   pihole:
     container_name: pihole
     image: pihole/pihole:latest
-    ports:
-      # DNS Ports
-      - "53:53/tcp"
-      - "53:53/udp"
-      # Default HTTP Port
-      - "12000:80/tcp"
-      # Default HTTPs Port. FTL will generate a self-signed certificate
-      - "12001:443/tcp"
-      # Uncomment the line below if you are using Pi-hole as your DHCP server
-      #- "67:67/udp"
-      # Uncomment the line below if you are using Pi-hole as your NTP server
-      #- "123:123/udp"
+    # Preserve the original LAN client IPs instead of sending DNS through
+    # Docker's bridge/NAT. In host mode, port mappings are not supported and
+    # Pi-hole binds directly to ports on the Synology NAS.
+    network_mode: host
     environment:
       PUID: 1026
       PGID: 1000
@@ -22,12 +14,16 @@ services:
       TZ: 'Europe/London'
       # Set a password to access the web interface. Not setting one will result in a random password being assigned
       FTLCONF_webserver_api_password: 'introduce-here-a-password-of-your-choice'
-      # If using Docker's default `bridge` network setting the dns listening mode should be set to 'ALL'
-      FTLCONF_dns_listeningMode: 'ALL'
+      # Host networking cannot remap ports, so make Pi-hole itself use the
+      # existing Synology-facing web ports. "o" means optional and "s" enables TLS.
+      FTLCONF_webserver_port: '12000o,12001os,[::]:12000o,[::]:12001os'
+      # Accept clients on subnets directly connected to the NAS without
+      # exposing an unrestricted DNS resolver on every reachable interface.
+      FTLCONF_dns_listeningMode: 'LOCAL'
     # Volumes store your data between container upgrades
     volumes:
       # For persisting Pi-hole's databases and common configuration file
-      - './etc-pihole:/etc/pihole'
+      - '/volume1/docker/pihole:/etc/pihole'
       # Uncomment the below if you have custom dnsmasq config files that you want to persist. Not needed for most starting fresh with Pi-hole v6. If you're upgrading from v5 you and have used this directory before, you should keep it enabled for the first v6 container start to allow for a complete migration. It can be removed afterwards. Needs environment variable FTLCONF_misc_etc_dnsmasq_d: 'true'
       #- './etc-dnsmasq.d:/etc/dnsmasq.d'
     cap_add:
